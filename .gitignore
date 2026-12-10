@@ -33,10 +33,6 @@ env.bak/
 venv.bak/
 
 # Datasets and Archives
-data/
-BTSD/
-CTSD/
-GTSRB/
 *.zip
 *.tar
 *.tar.gz
