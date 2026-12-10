@@ -100,15 +100,26 @@ def apply_tent_adaptation(
 
             optimizer_tent.zero_grad(set_to_none=True)
 
-            with torch.amp.autocast(device_type="cuda", enabled=use_cuda):
-                logits, _, _ = model(rgb, hsv, sobel, task_name=task_name)
-                probs = F.softmax(logits, dim=1)
-                # Shanon entropy minimisation objective
-                entropy_loss = -torch.sum(probs * torch.log(probs + 1e-6), dim=1).mean()
+            try:
+                with torch.amp.autocast(device_type="cuda", enabled=use_cuda):
+                    logits, _, _ = model(rgb, hsv, sobel, task_name=task_name)
+                    probs = F.softmax(logits, dim=1)
+                    # Shanon entropy minimisation objective
+                    entropy_loss = -torch.sum(probs * torch.log(probs + 1e-6), dim=1).mean()
 
-            scaler.scale(entropy_loss).backward()
-            scaler.step(optimizer_tent)
-            scaler.update()
+                scaler.scale(entropy_loss).backward()
+                scaler.step(optimizer_tent)
+                scaler.update()
+            except RuntimeError as exc:
+                if "out of memory" not in str(exc).lower():
+                    raise
+                print("[WARNING] TENT batch skipped: out of GPU memory.")
+                optimizer_tent.zero_grad(set_to_none=True)
+                torch.cuda.empty_cache()
+
+    del optimizer_tent, scaler
+    if use_cuda:
+        torch.cuda.empty_cache()
 
     # Restore full trainability after adaptation so evaluation runs normally
     for param in model.parameters():

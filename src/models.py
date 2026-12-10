@@ -521,8 +521,15 @@ class SGNeRFCTR(nn.Module):
         num_freqs: int = 16,
         indf_hidden: int = 64,
         freq_desc_dim: int = 128,
+        use_indf: bool = True,
+        use_ctr: bool = True,
+        use_smfh: bool = True,
+        pretrained: bool = True,
+        backbone: str = "resnet18",
     ):
         super().__init__()
+        # Ablation switches: with all three False this is a plain ResNet-18 (Mish) + task heads baseline.
+        self.use_indf, self.use_ctr, self.use_smfh = use_indf, use_ctr, use_smfh
 
         if num_classes_dict is None:
             num_classes_dict = {"GTSRB": 43, "BTSD": 62, "CTSD": 58}
@@ -533,15 +540,16 @@ class SGNeRFCTR(nn.Module):
         # ------------------------------------------------------------------
         self.indf = ImplicitNeuralDistortionField(
             num_freqs=num_freqs, hidden_dim=indf_hidden
-        )
+        ) if use_indf else None
 
         # ------------------------------------------------------------------
         # ResNet-18 backbone (Mish activations replace ReLU)
         # ------------------------------------------------------------------
         try:
-            _rn = tv_models.resnet18(weights=tv_models.ResNet18_Weights.DEFAULT)
+            _rn = getattr(tv_models, backbone)(weights="DEFAULT" if pretrained else None)
         except Exception:
-            _rn = tv_models.resnet18(weights=None)
+            print("[WARNING] Could not load ImageNet weights; backbone is randomly initialised.")
+            _rn = getattr(tv_models, backbone)(weights=None)
 
         # Replace all ReLU activations in the backbone with Mish
         self._replace_relu_with_mish(_rn)
@@ -561,7 +569,7 @@ class SGNeRFCTR(nn.Module):
         # ------------------------------------------------------------------
         # Block 2: Continuous Topological Router  (after layer1, ch=64)
         # ------------------------------------------------------------------
-        self.ctr = ContinuousTopologicalRouter(channels=64)
+        self.ctr = ContinuousTopologicalRouter(channels=64) if use_ctr else None
 
         # ------------------------------------------------------------------
         # Block 3: Spatially-Gated Multi-Frequency HyperNetwork (ch=64)
@@ -570,7 +578,7 @@ class SGNeRFCTR(nn.Module):
             feature_channels=64,
             freq_desc_dim=freq_desc_dim,
             hyper_out_ch=64,
-        )
+        ) if use_smfh else None
 
         # ------------------------------------------------------------------
         # Block 4: Task-specific projection heads
@@ -625,7 +633,7 @@ class SGNeRFCTR(nn.Module):
             blend_weight: scalar tensor, SMFH blend gate value (diagnostic).
         """
         # ── Stage 1: Implicit Neural Distortion Field ────────────────────
-        x_clean = self.indf(x_rgb)          # (B, 3, H, W) — degradation-corrected
+        x_clean = self.indf(x_rgb) if self.indf is not None else x_rgb   # degradation-corrected
 
         # ── Stage 2: ResNet-18 stem ──────────────────────────────────────
         x = self.stem_conv(x_clean)
@@ -635,16 +643,20 @@ class SGNeRFCTR(nn.Module):
         x = self.layer1(x)                  # (B, 64, H/4, W/4)
 
         # ── Stage 3: Continuous Topological Router ───────────────────────
-        x, routing_map = self.ctr(x)        # x: (B, 64, …), routing_map: (B,1,…)
+        if self.ctr is not None:
+            x, routing_map = self.ctr(x)    # x: (B, 64, …), routing_map: (B,1,…)
+        else:
+            routing_map = torch.zeros(x.size(0), 1, x.size(2), x.size(3), device=x.device, dtype=x.dtype)
 
         # ── Stage 4: SMFH Passband Filter ───────────────────────────────
         # Resize raw inputs to match current spatial resolution for profiling
-        _, _, H_feat, W_feat = x.shape
-        rgb_down  = F.interpolate(x_clean, size=(H_feat, W_feat), mode="bilinear",
-                                  align_corners=False)
-        sobel_down = F.interpolate(x_sobel, size=(H_feat, W_feat), mode="bilinear",
-                                   align_corners=False)
-        x = self.smfh(x, rgb_down, sobel_down)  # (B, 64, H/4, W/4)
+        if self.smfh is not None:
+            _, _, H_feat, W_feat = x.shape
+            rgb_down  = F.interpolate(x_clean, size=(H_feat, W_feat), mode="bilinear",
+                                      align_corners=False)
+            sobel_down = F.interpolate(x_sobel, size=(H_feat, W_feat), mode="bilinear",
+                                       align_corners=False)
+            x = self.smfh(x, rgb_down, sobel_down)  # (B, 64, H/4, W/4)
 
         # ── Stage 5: Deep backbone ───────────────────────────────────────
         x = self.layer2(x)                  # (B, 128, H/8,  W/8)
@@ -657,9 +669,27 @@ class SGNeRFCTR(nn.Module):
         head_key  = task_name if task_name in self.heads else next(iter(self.heads))
         logits    = self.heads[head_key](x)
 
-        blend_weight = torch.sigmoid(self.smfh.blend_gate).detach()
+        blend_weight = (torch.sigmoid(self.smfh.blend_gate).detach() if self.smfh is not None
+                        else torch.zeros((), device=x.device))
 
         return logits, routing_map, blend_weight
+
+
+MODEL_VARIANTS = {
+    "full":     dict(use_indf=True,  use_ctr=True,  use_smfh=True),    # SG-NeRF-CTR
+    "baseline": dict(use_indf=False, use_ctr=False, use_smfh=False),   # plain ResNet-18 (Mish) + heads
+    "baseline_r34": dict(use_indf=False, use_ctr=False, use_smfh=False, backbone="resnet34"),  # capacity-matched baseline
+    "no_indf":  dict(use_indf=False, use_ctr=True,  use_smfh=True),    # ablations
+    "no_ctr":   dict(use_indf=True,  use_ctr=False, use_smfh=True),
+    "no_smfh":  dict(use_indf=True,  use_ctr=True,  use_smfh=False),
+}
+
+
+def build_model(variant: str, num_classes_dict: Dict[str, int], pretrained: bool = False) -> "SGNeRFCTR":
+    """Builds SG-NeRF-CTR or one of its baseline / ablation variants through the same code path."""
+    if variant not in MODEL_VARIANTS:
+        raise ValueError(f"Unknown model variant '{variant}'. Options: {list(MODEL_VARIANTS)}")
+    return SGNeRFCTR(num_classes_dict=num_classes_dict, pretrained=pretrained, **MODEL_VARIANTS[variant])
 
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@ Supports both the novel SG-NeRF-CTR architecture and legacy baseline modules.
 """
 
 from .corruptions import EnvironmentalCorruptions
-from .datasets import UnifiedTrafficSignDataset, load_real_dataset_splits
+from .datasets import UnifiedTrafficSignDataset, load_real_dataset_splits, load_real_dataset_splits_tvt, set_ctsd_split_mode
 from .models import (
     SGNeRFCTR,
     MultiTaskRobustSignNet,
@@ -22,6 +22,8 @@ __all__ = [
     "EnvironmentalCorruptions",
     "UnifiedTrafficSignDataset",
     "load_real_dataset_splits",
+    "load_real_dataset_splits_tvt",
+    "set_ctsd_split_mode",
     "SGNeRFCTR",
     "MultiTaskRobustSignNet",
     "ImplicitNeuralDistortionField",

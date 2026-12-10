@@ -16,12 +16,15 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # cuDNN optimizations for RTX Tensor Cores
 if DEVICE.type == "cuda":
-    torch.backends.cudnn.benchmark = True
+    # benchmark=False: autotuning tries many algorithms with huge temporary workspaces (the
+    # per-sample grouped conv in SMFH can spike VRAM) and re-tunes for every new batch shape.
+    torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
     # Optimize CPU worker threading when dispatching to GPU
     torch.set_num_threads(min(8, os.cpu_count() or 4))
 else:
-    torch.set_num_threads(os.cpu_count() or 4)
+    # CPU_THREADS env var lets you leave some cores free (e.g. $env:CPU_THREADS=6 in PowerShell)
+    torch.set_num_threads(int(os.environ.get("CPU_THREADS", os.cpu_count() or 4)))
 
 def print_device_info():
     """Logs compute device, GPU model, and memory statistics."""
@@ -81,10 +84,10 @@ SMFH_HYPER_OUT_CH = 64     # Passband dynamic convolution channel depth
 # ==============================================================================
 # 5. TRAINING HYPERPARAMETERS
 # ==============================================================================
-BATCH_SIZE = 64 if DEVICE.type == "cuda" else 32
-NUM_WORKERS = 4 if DEVICE.type == "cuda" else 2
+BATCH_SIZE = 32
+NUM_WORKERS = 2 if DEVICE.type == "cuda" else 0   # each Windows worker re-imports torch (~GBs of RAM)
 PIN_MEMORY = (DEVICE.type == "cuda")
-PERSISTENT_WORKERS = (NUM_WORKERS > 0)
+PERSISTENT_WORKERS = False   # persistent workers keep every loader's processes alive at once
 
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY = 1e-4
@@ -103,26 +106,21 @@ TENT_SEVERITY_THRESHOLD = 4  # Apply TENT adaptation on severe corruptions (seve
 # 7. LOGGING & HEARTBEAT SETTINGS
 # ==============================================================================
 HEARTBEAT_INTERVAL_SEC = 300  # 5-minute periodic status logs
-LOG_INTERVAL_BATCHES = 200
+LOG_INTERVAL_BATCHES = 50     # batch progress line every N batches
+LOW_RAM_GB = 1.0              # stop safely (checkpoint saved) if free system RAM drops below this
+MIN_FREE_DISK_GB = 1.0        # refuse to start if less free disk than this (each checkpoint is ~250 MB)
 
 # ==============================================================================
 # 8. NOISE CORRUPTION BENCHMARK SUITE (14 CORRUPTIONS)
 # ==============================================================================
+# Standard ImageNet-C corruption names (Hendrycks & Dietterich, 2019), 15 types x 5 severities
 NOISE_TYPES = [
-    "Gaussian",
-    "Impulse",
-    "Shot",
-    "Snow",
-    "Fog",
-    "Frost",
-    "Motion Blur",
-    "Zoom Blur",
-    "Defocus Blur",
-    "Brightness",
-    "Contrast",
-    "Pixelate",
-    "Elastic Transform",
-    "JPEG Compression"
+    "Gaussian Noise", "Shot Noise", "Impulse Noise",
+    "Defocus Blur", "Glass Blur", "Motion Blur", "Zoom Blur",
+    "Snow", "Frost", "Fog", "Brightness",
+    "Contrast", "Elastic Transform", "Pixelate", "JPEG Compression",
 ]
+CORRUPTION_RES = 224          # resolution at which the standard corruptions are applied (ImageNet-C protocol)
+CORRUPT_SUBSET = 2000         # max test images used for the corruption benchmark (fixed seed); clean uses all
 
 SEVERITY_LEVELS = [1, 2, 3, 4, 5]
