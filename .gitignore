@@ -74,3 +74,5 @@ noise_comparison_results.csv
 .DS_Store
 Thumbs.db
 desktop.ini
+
+./data
