@@ -27,7 +27,7 @@ A modular, production-ready deep learning system designed for noise-resilient tr
    - Online entropy minimization over BatchNorm and LayerNorm parameters on corrupted test distributions without test-leakage.
 
 6. **Standard Corruption Benchmark (ImageNet-C)**:
-   - The 15 standard ImageNet-C corruptions x 5 severities via the `imagecorruptions` package (applied at 224x224 and resized back), so corruption results follow a public definition. Install with `pip install imagecorruptions "setuptools<81"`.
+   - The 15 standard ImageNet-C corruptions x 5 severities via the `imagecorruptions` package (applied directly at the 64x64 model input size; at this size they are harsher than the 224x224 ImageNet-C calibration, so robustness numbers are conservative), so corruption results follow a public definition. Install with `pip install imagecorruptions "setuptools<81"`.
    - The original hand-written suite is still available with `--corruption-suite legacy`.
 
 ---
@@ -95,7 +95,7 @@ Run from the project folder. Every dataset has its own tuning, training, evaluat
 Notes:
 - First time only: `pip install imagecorruptions "setuptools<81"` (standard corruptions).
 - `--num-workers` defaults to 0 on CPU (multi-worker loading crashes on Windows).
-- Corruption benchmark cost: 15 corruptions x 5 severities (Glass Blur is slow). `--corrupt-subset N` (default 2000 test images, fixed seed, identical for every model) bounds it; `--corruption-res 64` is a much faster (but non-standard) setting; `--noise-types "Fog" "Snow"` runs only some corruptions; `--tent` adds the optional TENT rows.
+- Corruption benchmark cost: 15 corruptions x 5 severities (Glass Blur is slow). `--corrupt-subset N` (default 2000 test images, fixed seed, identical for every model) bounds it; `--corruption-res 64` is the default (`224` reproduces the upsample-then-downscale variant, which dilutes noise/blur/JPEG and is slow); `--noise-types "Fog" "Snow"` runs only some corruptions; `--tent` adds the optional TENT rows.
 - Tuning is the slowest step. If you must cut it, cut it identically for every model (same `--epochs`, same `--seeds`).
 - Every `train.py` run prints and saves a plain-language training report (`<checkpoint>_training_report.txt`); every `evaluate.py` run saves `<csv>_report.txt`.
 - Use identical settings (epochs, image size, seeds, pretrained or not, tuning budget) for every model you compare. Pass any extra flag (for example `--pretrained` or `--image-size 48`) to every command of every model.
@@ -107,7 +107,7 @@ Notes:
 ### GTSRB
 
 ```powershell
-# 0. Pilot (recommended): 10-epoch run with validation; read the plain-language training report to choose the epoch count
+# 0. Pilot (recommended): quick 10-epoch check that the model learns (report should say STILL IMPROVING or CONVERGED, not NOT LEARNING or UNSTABLE)
 python train.py --datasets GTSRB --epochs 10 --checkpoint-path pilot_gtsrb.pth
 
 # 1. Tune EVERY model with the same grid and budget (validation only; the test split is never read)
@@ -116,26 +116,26 @@ python tune.py --datasets GTSRB --epochs 6 --model baseline     --out tuned_gtsr
 python tune.py --datasets GTSRB --epochs 6 --model baseline_r34 --out tuned_gtsrb_baseline_r34.json
 python tune.py --datasets GTSRB --epochs 6 --model baseline --augmix --out tuned_gtsrb_baseline_augmix.json
 
-# 2. Final runs: full official train set, 3 seeds, test evaluated once per seed (use the epoch count from the pilot)
-python run_seeds.py --datasets GTSRB --model full         --tag full             --hparams tuned_gtsrb_full.json             --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets GTSRB --model baseline     --tag baseline         --hparams tuned_gtsrb_baseline.json         --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets GTSRB --model baseline_r34 --tag baseline_r34     --hparams tuned_gtsrb_baseline_r34.json     --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets GTSRB --model baseline --augmix --tag baseline_augmix --hparams tuned_gtsrb_baseline_augmix.json --seeds 0 1 2 --epochs 10
+# 2. Final runs: full official train set, 3 seeds, test evaluated once per seed. Use 30 epochs (compare.py flags fewer than 30 as too short) and the same number for every model
+python run_seeds.py --datasets GTSRB --model full         --tag full             --hparams tuned_gtsrb_full.json             --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets GTSRB --model baseline     --tag baseline         --hparams tuned_gtsrb_baseline.json         --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets GTSRB --model baseline_r34 --tag baseline_r34     --hparams tuned_gtsrb_baseline_r34.json     --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets GTSRB --model baseline --augmix --tag baseline_augmix --hparams tuned_gtsrb_baseline_augmix.json --seeds 0 1 2 --epochs 30
 
 # 3. Comparison table + plain-language verdict (compared with the plain ResNet-18 baseline)
 python compare.py --datasets GTSRB --tags full baseline baseline_r34 baseline_augmix --reference baseline
 
 # 4. (Optional) ablations: which module helps?
-python run_seeds.py --datasets GTSRB --model no_indf --tag no_indf --hparams tuned_gtsrb_full.json --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets GTSRB --model no_ctr  --tag no_ctr  --hparams tuned_gtsrb_full.json --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets GTSRB --model no_smfh --tag no_smfh --hparams tuned_gtsrb_full.json --seeds 0 1 2 --epochs 10
+python run_seeds.py --datasets GTSRB --model no_indf --tag no_indf --hparams tuned_gtsrb_full.json --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets GTSRB --model no_ctr  --tag no_ctr  --hparams tuned_gtsrb_full.json --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets GTSRB --model no_smfh --tag no_smfh --hparams tuned_gtsrb_full.json --seeds 0 1 2 --epochs 30
 python compare.py --datasets GTSRB --tags full no_indf no_ctr no_smfh --reference full
 ```
 
 ### BTSD
 
 ```powershell
-# 0. Pilot (recommended): 10-epoch run with validation; read the plain-language training report to choose the epoch count
+# 0. Pilot (recommended): quick 10-epoch check that the model learns (report should say STILL IMPROVING or CONVERGED, not NOT LEARNING or UNSTABLE)
 python train.py --datasets BTSD --epochs 10 --checkpoint-path pilot_btsd.pth
 
 # 1. Tune EVERY model with the same grid and budget (validation only; the test split is never read)
@@ -144,26 +144,26 @@ python tune.py --datasets BTSD --epochs 6 --model baseline     --out tuned_btsd_
 python tune.py --datasets BTSD --epochs 6 --model baseline_r34 --out tuned_btsd_baseline_r34.json
 python tune.py --datasets BTSD --epochs 6 --model baseline --augmix --out tuned_btsd_baseline_augmix.json
 
-# 2. Final runs: full official train set, 3 seeds, test evaluated once per seed (use the epoch count from the pilot)
-python run_seeds.py --datasets BTSD --model full         --tag full             --hparams tuned_btsd_full.json             --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets BTSD --model baseline     --tag baseline         --hparams tuned_btsd_baseline.json         --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets BTSD --model baseline_r34 --tag baseline_r34     --hparams tuned_btsd_baseline_r34.json     --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets BTSD --model baseline --augmix --tag baseline_augmix --hparams tuned_btsd_baseline_augmix.json --seeds 0 1 2 --epochs 10
+# 2. Final runs: full official train set, 3 seeds, test evaluated once per seed. Use 30 epochs (compare.py flags fewer than 30 as too short) and the same number for every model
+python run_seeds.py --datasets BTSD --model full         --tag full             --hparams tuned_btsd_full.json             --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets BTSD --model baseline     --tag baseline         --hparams tuned_btsd_baseline.json         --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets BTSD --model baseline_r34 --tag baseline_r34     --hparams tuned_btsd_baseline_r34.json     --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets BTSD --model baseline --augmix --tag baseline_augmix --hparams tuned_btsd_baseline_augmix.json --seeds 0 1 2 --epochs 30
 
 # 3. Comparison table + plain-language verdict (compared with the plain ResNet-18 baseline)
 python compare.py --datasets BTSD --tags full baseline baseline_r34 baseline_augmix --reference baseline
 
 # 4. (Optional) ablations: which module helps?
-python run_seeds.py --datasets BTSD --model no_indf --tag no_indf --hparams tuned_btsd_full.json --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets BTSD --model no_ctr  --tag no_ctr  --hparams tuned_btsd_full.json --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets BTSD --model no_smfh --tag no_smfh --hparams tuned_btsd_full.json --seeds 0 1 2 --epochs 10
+python run_seeds.py --datasets BTSD --model no_indf --tag no_indf --hparams tuned_btsd_full.json --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets BTSD --model no_ctr  --tag no_ctr  --hparams tuned_btsd_full.json --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets BTSD --model no_smfh --tag no_smfh --hparams tuned_btsd_full.json --seeds 0 1 2 --epochs 30
 python compare.py --datasets BTSD --tags full no_indf no_ctr no_smfh --reference full
 ```
 
 ### CTSD
 
 ```powershell
-# 0. Pilot (recommended): 10-epoch run with validation; read the plain-language training report to choose the epoch count
+# 0. Pilot (recommended): quick 10-epoch check that the model learns (report should say STILL IMPROVING or CONVERGED, not NOT LEARNING or UNSTABLE)
 python train.py --datasets CTSD --epochs 10 --checkpoint-path pilot_ctsd.pth
 
 # 1. Tune EVERY model with the same grid and budget (validation only; the test split is never read)
@@ -172,19 +172,19 @@ python tune.py --datasets CTSD --epochs 6 --model baseline     --out tuned_ctsd_
 python tune.py --datasets CTSD --epochs 6 --model baseline_r34 --out tuned_ctsd_baseline_r34.json
 python tune.py --datasets CTSD --epochs 6 --model baseline --augmix --out tuned_ctsd_baseline_augmix.json
 
-# 2. Final runs: full official train set, 3 seeds, test evaluated once per seed (use the epoch count from the pilot)
-python run_seeds.py --datasets CTSD --model full         --tag full             --hparams tuned_ctsd_full.json             --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets CTSD --model baseline     --tag baseline         --hparams tuned_ctsd_baseline.json         --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets CTSD --model baseline_r34 --tag baseline_r34     --hparams tuned_ctsd_baseline_r34.json     --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets CTSD --model baseline --augmix --tag baseline_augmix --hparams tuned_ctsd_baseline_augmix.json --seeds 0 1 2 --epochs 10
+# 2. Final runs: full official train set, 3 seeds, test evaluated once per seed. Use 30 epochs (compare.py flags fewer than 30 as too short) and the same number for every model
+python run_seeds.py --datasets CTSD --model full         --tag full             --hparams tuned_ctsd_full.json             --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets CTSD --model baseline     --tag baseline         --hparams tuned_ctsd_baseline.json         --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets CTSD --model baseline_r34 --tag baseline_r34     --hparams tuned_ctsd_baseline_r34.json     --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets CTSD --model baseline --augmix --tag baseline_augmix --hparams tuned_ctsd_baseline_augmix.json --seeds 0 1 2 --epochs 30
 
 # 3. Comparison table + plain-language verdict (compared with the plain ResNet-18 baseline)
 python compare.py --datasets CTSD --tags full baseline baseline_r34 baseline_augmix --reference baseline
 
 # 4. (Optional) ablations: which module helps?
-python run_seeds.py --datasets CTSD --model no_indf --tag no_indf --hparams tuned_ctsd_full.json --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets CTSD --model no_ctr  --tag no_ctr  --hparams tuned_ctsd_full.json --seeds 0 1 2 --epochs 10
-python run_seeds.py --datasets CTSD --model no_smfh --tag no_smfh --hparams tuned_ctsd_full.json --seeds 0 1 2 --epochs 10
+python run_seeds.py --datasets CTSD --model no_indf --tag no_indf --hparams tuned_ctsd_full.json --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets CTSD --model no_ctr  --tag no_ctr  --hparams tuned_ctsd_full.json --seeds 0 1 2 --epochs 30
+python run_seeds.py --datasets CTSD --model no_smfh --tag no_smfh --hparams tuned_ctsd_full.json --seeds 0 1 2 --epochs 30
 python compare.py --datasets CTSD --tags full no_indf no_ctr no_smfh --reference full
 ```
 

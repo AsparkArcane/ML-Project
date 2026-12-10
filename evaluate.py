@@ -60,7 +60,7 @@ def parse_args():
     parser.add_argument("--corrupt-subset", type=int, default=config.CORRUPT_SUBSET,
                         help="Max test images per dataset for the corruption benchmark (fixed seed; 0 = all)")
     parser.add_argument("--corruption-res", type=int, default=config.CORRUPTION_RES,
-                        help="Resolution the standard corruptions are applied at (224 = ImageNet-C protocol; 64 = faster)")
+                        help="Resolution the standard corruptions are applied at (default = model input size, full strength; 224 = upsample-then-downscale, dilutes noise/blur/JPEG)")
     parser.add_argument("--corruption-suite", choices=["standard", "legacy"], default="standard",
                         help="standard = ImageNet-C via imagecorruptions; legacy = original hand-written suite")
     parser.add_argument("--noise-types", nargs="+", default=None, help="Subset of corruption names to run (default: all 15)")
@@ -99,6 +99,11 @@ def main():
     config.IMAGE_SIZE = (args.image_size, args.image_size)
     EnvironmentalCorruptions.suite = args.corruption_suite
     EnvironmentalCorruptions.base_res = args.corruption_res if args.corruption_res != args.image_size else None
+    if EnvironmentalCorruptions.base_res is None:
+        print(f"[INFO] Corruptions applied at the {args.image_size}x{args.image_size} model input size (full strength).")
+    else:
+        print(f"[WARNING] Corruptions applied at {args.corruption_res}x{args.corruption_res} then resized to "
+              f"{args.image_size}x{args.image_size}: noise/blur/JPEG are diluted (~3x weaker). Use --corruption-res {args.image_size}.")
 
     device = config.DEVICE
     pin_mem = config.PIN_MEMORY
@@ -149,7 +154,7 @@ def main():
         return {"Dataset": dataset, "Noise_Type": noise, "Severity": sev, "Testing_Accuracy": round(acc, 4),
                 "F1_Macro": round(f1m, 4), "F1_Weighted": round(f1w, 4), "Latency_ms": round(lat, 2),
                 "Adapted_TENT": tent, "Eval_Samples": n, "Params_M": round(n_params / 1e6, 2),
-                "Model": args.model}
+                "Model": args.model, "Corruption_Res": args.corruption_res}
 
     t_start = time.time()
     try:

@@ -273,7 +273,7 @@ class EnvironmentalCorruptions:
 
     # "standard" = ImageNet-C definitions (imagecorruptions); "legacy" = the original hand-written suite
     suite = "standard"
-    base_res = 224          # ImageNet-C is calibrated for 224x224: upsample -> corrupt -> resize back
+    base_res = None         # None = corrupt at the model input size; evaluate.py sets this from --corruption-res
 
     @classmethod
     def apply_noise(cls, img_np: np.ndarray, noise_type: str, severity: int = 1) -> np.ndarray:

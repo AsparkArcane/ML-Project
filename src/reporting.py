@@ -118,6 +118,7 @@ def extract_metrics(df: pd.DataFrame) -> Dict[str, float]:
         out["n_corrupt"] = float(cs.iloc[0]) if len(cs) else float("nan")
     dd = df[df["Noise_Type"] == CLEAN_DEDUP]
     out["clean_acc_dedup"] = float(dd["Testing_Accuracy"].iloc[0]) if len(dd) else float("nan")
+    out["corr_res"] = float(df["Corruption_Res"].iloc[0]) if "Corruption_Res" in df.columns else float("nan")
     if "Params_M" in df.columns and len(clean):
         out["params_m"] = float(clean["Params_M"].iloc[0])
 
@@ -162,9 +163,13 @@ def evaluation_report(df: pd.DataFrame, model_name: str) -> str:
                      f"all types, severities 1-5{f', {n} images each' if n else ''})")
         lines.append(f"  Kept {m['retention'] * 100:.0f}% of its clean accuracy under corruption.")
         lines.append("  Accuracy by severity     : " + "  ".join(f"sev {sv}: {m[f'sev{sv}_acc'] * 100:.1f}%" for sv in range(1, 6)))
-        falls = m["sev1_acc"] > m["sev5_acc"]
-        lines.append("  Sanity: accuracy " + ("falls as corruption gets stronger (as expected)." if falls else
-                     "does NOT fall with severity - something may be wrong."))
+        drop = (m["sev1_acc"] - m["sev5_acc"]) * 100
+        lines.append("  Sanity: accuracy " + (f"falls by {drop:.1f} points from severity 1 to 5 (as expected)." if drop >= 5 else
+                     f"barely changes with severity ({drop:+.1f} points) - corruptions are probably too weak; check the corruption resolution."))
+        if not math.isnan(m.get("corr_res", float("nan"))):
+            lines.append(f"  Corruptions applied at   : {int(m['corr_res'])}x{int(m['corr_res'])} px")
+        else:
+            lines.append("  Corruptions applied at   : UNKNOWN (old result file, probably the diluted 224 setting - re-run evaluate.py)")
         lines.append(f"  Easiest corruption: {m['best_noise']} ({m['best_noise_acc'] * 100:.1f}%)  |  "
                      f"hardest: {m['worst_noise']} ({m['worst_noise_acc'] * 100:.1f}%)")
         if not math.isnan(m["corr_acc_tent"]):
@@ -173,6 +178,6 @@ def evaluation_report(df: pd.DataFrame, model_name: str) -> str:
                          "TENT here is told the corruption type; treat as optimistic.")
         lines.append(f"  Speed: {m['latency_ms']:.2f} ms per image on this machine.")
     lines.append("")
-    lines.append("Corruptions are the standard ImageNet-C definitions (applied at the configured resolution), "
+    lines.append("Corruptions are the standard ImageNet-C definitions (applied at the resolution shown above), "
                  "so corruption numbers are comparable to other work that uses the same suite and protocol.")
     return "\n".join(lines)

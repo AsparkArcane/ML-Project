@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--tent", action="store_true", help="Also report TENT rows (optional; not used for fair comparison)")
     ap.add_argument("--no-full-train", action="store_true", help="Train on 85%% of train and keep the best-validation epoch (default: final runs use the full official train set, last epoch)")
     ap.add_argument("--corrupt-subset", type=int, default=2000)
-    ap.add_argument("--corruption-res", type=int, default=224)
+    ap.add_argument("--corruption-res", type=int, default=64)
     ap.add_argument("--noise-types", nargs="+", default=None)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()

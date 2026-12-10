@@ -120,7 +120,7 @@ NOISE_TYPES = [
     "Snow", "Frost", "Fog", "Brightness",
     "Contrast", "Elastic Transform", "Pixelate", "JPEG Compression",
 ]
-CORRUPTION_RES = 224          # resolution at which the standard corruptions are applied (ImageNet-C protocol)
+CORRUPTION_RES = 64           # corruptions applied at the model input size (64x64). 224 upsample->downscale averaged noise/blur/JPEG away (~3x weaker)
 CORRUPT_SUBSET = 2000         # max test images used for the corruption benchmark (fixed seed); clean uses all
 
 SEVERITY_LEVELS = [1, 2, 3, 4, 5]

@@ -116,6 +116,11 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
         n_tr = (mm.get("n_train") or {}).get(ds)
         n_te = mean_std(d, "n_test", 1)[0]
         n_cr = mean_std(d, "n_corrupt", 1)[0]
+        all_res = {t: sorted({m.get("corr_res") for m in data[t]}, key=str) for t in tags}
+        flat = {r for rs in all_res.values() for r in rs}
+        one_res = next(iter(flat)) if len(flat) == 1 else None
+        res_txt = (f"{int(one_res)}x{int(one_res)} px" if isinstance(one_res, float) and not np.isnan(one_res)
+                   else "MIXED/UNKNOWN resolutions (see checklist)")
         L += ["", "Data and settings used:"]
         L.append(f"  - Train images: {int(n_tr) if n_tr else 'n/a'}  |  test images: {int(n_te) if n_te else 'n/a'}  (test split never used for training or tuning)")
         L.append(f"  - Input size: {mm.get('image_size', 'n/a')}x{mm.get('image_size', 'n/a')} px  |  "
@@ -123,7 +128,7 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
                  f"epochs: {mm.get('epochs', 'n/a')}  |  {'full official train set, last epoch' if mm.get('full_train') else '85% of train, best-validation epoch'}")
         L.append(f"  - Images cropped to the annotated sign box; no horizontal flips; seeds per model: {len(data.get(main, []))}")
         L.append(f"  - Corruptions: 15 standard ImageNet-C types x 5 severities, scored on {int(n_cr) if n_cr else 'n/a'} test images, "
-                 "applied at 224x224 then resized back; no test-time adaptation")
+                 f"applied at {res_txt}; no test-time adaptation")
         # --- checklist ---
         C = []
         def add(state, text):
@@ -141,6 +146,10 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
                         if meta[t].get(k) != mm.get(k):
                             same = False
         add(same if mm else None, "Every model trained with identical settings (size, epochs, scratch/pretrained, data)")
+        img = mm.get("image_size")
+        res_ok = (isinstance(one_res, float) and not np.isnan(one_res) and (img is None or int(one_res) == int(img)))
+        add(res_ok, "Every model and seed scored with the same full-strength corruptions (applied at the model input size)"
+            + ("" if res_ok else f" - found: {', '.join(f'{t}={[None if (r is None or (isinstance(r, float) and np.isnan(r))) else int(r) for r in rs]}' for t, rs in all_res.items())}; re-run evaluate.py on the old files"))
         res = {}
         for t in tags:
             if t == main:
@@ -175,7 +184,8 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
             S.append(("[x]" if abs(gap) <= 3 else "[ ]", f"Official vs duplicate-removed clean accuracy differ by {gap:+.1f} points (large gap = model leans on duplicates)"))
         s1, s5 = mean_std(d, "sev1_acc", 100)[0], mean_std(d, "sev5_acc", 100)[0]
         if s1 is not None and s5 is not None:
-            S.append(("[x]" if s1 > s5 else "[ ]", f"Accuracy falls as corruption gets stronger: severity 1 = {s1:.1f}%, severity 5 = {s5:.1f}%"))
+            S.append(("[x]" if s1 - s5 >= 5 else "[ ]", f"Accuracy falls as corruption gets stronger: severity 1 = {s1:.1f}%, severity 5 = {s5:.1f}%"
+                      + ("" if s1 - s5 >= 5 else " (almost flat: corruptions probably too weak)")))
         if res:
             nb = sum(1 for (ok_c, ok_r) in res.values() if ok_c or ok_r)
         better_any = any((beats(data[main], data[t], "clean_acc")[0] or 0) >= 0 or (beats(data[main], data[t], "corr_acc")[0] or 0) >= 0 for t in tags if t != main)
@@ -187,7 +197,7 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
         L += ["", "Checklist ([x] pass, [ ] fail, [?] you must check yourself):"]
         L += [f"  {box} {txt}" for box, txt in C]
         core = [b for b, t in C if t.startswith(("Clean accuracy beats", "Corruption accuracy beats"))]
-        ok_all = n_seeds >= 3 and bool(res) and all(a and b for a, b in res.values()) and ep is not None and ep >= MIN_EPOCHS
+        ok_all = n_seeds >= 3 and bool(res) and all(a and b for a, b in res.values()) and ep is not None and ep >= MIN_EPOCHS and res_ok
         some_better = any(
             (beats(data[main], data[t], "clean_acc")[0] or 0) > 0 or (beats(data[main], data[t], "corr_acc")[0] or 0) > 0
             for t in tags if t != main)
