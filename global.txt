@@ -1,0 +1,49 @@
+
+1. Official Dataset Specifications & Splits
+
+First, ensure you are comparing apples to apples: GTSRB and BTSC are cropped classification benchmarks, whereas BTSD and CTSD are full-scene object detection benchmarks (unless you use the cropped TSRD / Chinese Traffic Sign Recognition subset).
+
+Dataset	Task Type	Classes	Original Image Sizes	Official Train / Test Split
+GTSRB	Cropped Classification	43	15×15 to 250×250 px (non-square)	39,209 train / 12,630 test (Official folder split)
+BTSC (Cropped)	Cropped Classification	62	~20×20 to 250×250 px	4,575 train / 2,520 test (Official BelgiumTSC_Training / Testing)
+BTSD (Full Scene)	Object Detection	62 (or 3 superclasses)	1628×1236 px	5,905 train / 3,101 test frames
+CTSD (Full Scene)	Object Detection	3 superclasses (or 58)	1024×768 & 1280×720 px	700 train / 400 test frames
+TSRD (Cropped CTSD)	Cropped Classification	58	~25×25 to 200×200 px	4,170 train / 1,994 test (Total ~6,164 cropped signs)
+
+
+2. Standard Preprocessing & Training Hyperparameters
+
+Global benchmarks do not enforce a single fixed epoch count, as convergence depends on your optimizer and architecture. However, standard literature follows strict conventions for input dimensions and evaluation metrics:
+• Standard Input Image Size (Classification - GTSRB / BTSC / TSRD):
+	• Lightweight / Custom CNNs: Resize all cropped signs to 32×32 or 48×48 RGB pixels.
+	• Pretrained Backbones (ResNet, VGG, MobileNet, ViT): Resize to 64×64 or 224×224 RGB pixels.
+	• Important: Do not apply horizontal flips during data augmentation! Flipping a "Turn Left" sign turns it into a "Turn Right" sign with the wrong class label. Use only minor rotations (±10°–15°), slight scaling, and brightness/contrast jitter.
+• Standard Input Image Size (Detection - BTSD / CTSD):
+	• YOLO / SSD / Faster R-CNN: Standard benchmark resolution is 640×640 or 800×800 (maintaining aspect ratio with letterbox padding).
+• Epochs, Batch Size & Optimizer:
+	• Classification: 30 to 50 epochs (or up to 100 with Cosine Annealing / ReduceLROnPlateau) using Adam (lr=1e-3) or SGD (lr=0.01, momentum 0.9), batch size 32 or 64. Always evaluate the checkpoint with the lowest validation loss, not necessarily the final epoch.
+	• Detection: 100 to 300 epochs for single-stage detectors (YOLO) or 12 to 24 epochs for two-stage detectors (Faster R-CNN).
+
+3. Global Benchmark Reference Accuracies (Target Baselines)
+
+Compare your test-set results against these standard published baselines:
+• GTSRB (Top-1 Test Accuracy on 12,630 images):
+	• Human baseline: 98.84%
+	• Standard CNN / ResNet-50: 98.5% – 99.4%
+	• State-of-the-Art (Spatial Transformer Networks / MicronNet / Vision Transformers): 99.6% – 99.8%
+• BTSC (Top-1 Test Accuracy on 2,520 images):
+	• Standard CNN baselines: 96.5% – 98.2%
+	• State-of-the-Art (Multi-scale CNNs / Attention models): 98.8% – 99.7%
+• TSRD / Cropped Chinese Signs (Top-1 Test Accuracy):
+	• Standard CNN baselines: 96.0% – 98.5%
+	• State-of-the-Art: 99.0% – 99.5%
+• CTSD & BTSD (Object Detection - mAP@0.5):
+	• Standard YOLOv5 / YOLOv8 / Faster R-CNN baselines: 85% – 94% mAP@0.5 (varies heavily depending on whether all 58/62 classes or the 3 macro-categories—Prohibitory, Warning, Mandatory—are evaluated)
+
+
+
+
+
+python run_seeds.py --datasets CTSD --model full     --tag full     --seeds 0 --epochs 20 --corrupt-subset 300
+python run_seeds.py --datasets CTSD --model baseline --tag baseline --seeds 0 --epochs 20 --corrupt-subset 300
+python compare.py --datasets CTSD --tags full baseline --reference baseline

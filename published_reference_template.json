@@ -1,0 +1,8 @@
+{
+  "_instructions": "Copy to published_reference.json. Fill ONLY numbers you verified in the paper, using the same split and metric. Keys per entry: clean_acc and clean_acc_dedup and corr_acc (percent), clean_f1_macro (0-1). Leave unknown ones out. Delete the _instructions and example lines.",
+  "CTSD": {
+    "EXAMPLE Paper Name (year, official TSRD split)": {"clean_acc": null}
+  },
+  "GTSRB": {},
+  "BTSD": {}
+}

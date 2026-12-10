@@ -6,10 +6,48 @@ across 5 severity levels following benchmark standards.
 
 import io
 import math
+import warnings
 import random
 import cv2
 import numpy as np
 from PIL import Image
+
+
+# ---------------------------------------------------------------------------
+# Standard ImageNet-C corruptions (Hendrycks & Dietterich, 2019) via the `imagecorruptions` package.
+# The package is outdated for NumPy 2 / recent scikit-image, so two tiny compatibility shims are applied.
+# ---------------------------------------------------------------------------
+STANDARD_CORRUPTIONS = {
+    "Gaussian Noise": "gaussian_noise", "Shot Noise": "shot_noise", "Impulse Noise": "impulse_noise",
+    "Defocus Blur": "defocus_blur", "Glass Blur": "glass_blur", "Motion Blur": "motion_blur",
+    "Zoom Blur": "zoom_blur", "Snow": "snow", "Frost": "frost", "Fog": "fog",
+    "Brightness": "brightness", "Contrast": "contrast", "Elastic Transform": "elastic_transform",
+    "Pixelate": "pixelate", "JPEG Compression": "jpeg_compression",
+}
+_STD_LOOKUP = {k.lower(): v for k, v in STANDARD_CORRUPTIONS.items()}
+_imagecorruptions_corrupt = None
+
+
+def _load_imagecorruptions():
+    global _imagecorruptions_corrupt
+    if _imagecorruptions_corrupt is not None:
+        return _imagecorruptions_corrupt
+    if not hasattr(np, "float_"):
+        np.float_ = np.float64                      # removed in NumPy 2, used by the fog corruption
+    warnings.filterwarnings("ignore", category=UserWarning)
+    warnings.filterwarnings("ignore", category=DeprecationWarning)
+    import imagecorruptions.corruptions as _ic
+    import skimage.filters as _skf
+
+    def _gaussian_compat(image, sigma=1, **kw):     # glass blur used the removed `multichannel` kwarg
+        if "multichannel" in kw:
+            kw["channel_axis"] = -1 if kw.pop("multichannel") else None
+        return _skf.gaussian(image, sigma=sigma, **kw)
+
+    _ic.gaussian = _gaussian_compat
+    from imagecorruptions import corrupt
+    _imagecorruptions_corrupt = corrupt
+    return corrupt
 
 
 def disk_kernel(radius: int) -> np.ndarray:
@@ -233,6 +271,10 @@ class EnvironmentalCorruptions:
         distorted = cv2.remap(img_np, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
         return np.clip(distorted, 0.0, 1.0).astype(np.float32)
 
+    # "standard" = ImageNet-C definitions (imagecorruptions); "legacy" = the original hand-written suite
+    suite = "standard"
+    base_res = 224          # ImageNet-C is calibrated for 224x224: upsample -> corrupt -> resize back
+
     @classmethod
     def apply_noise(cls, img_np: np.ndarray, noise_type: str, severity: int = 1) -> np.ndarray:
         """
@@ -241,6 +283,19 @@ class EnvironmentalCorruptions:
         """
         if noise_type is None:
             return img_np
+
+        if cls.suite == "standard" and str(noise_type).strip().lower() in _STD_LOOKUP:
+            corrupt = _load_imagecorruptions()
+            h, w = img_np.shape[:2]
+            u8 = np.clip(img_np * 255.0, 0, 255).astype(np.uint8)
+            if cls.base_res and cls.base_res != h:
+                u8 = cv2.resize(u8, (cls.base_res, cls.base_res), interpolation=cv2.INTER_LINEAR)
+            out = np.asarray(corrupt(u8, corruption_name=_STD_LOOKUP[str(noise_type).strip().lower()],
+                                     severity=int(severity)))
+            out = np.clip(out, 0, 255).astype(np.uint8)
+            if out.shape[:2] != (h, w):
+                out = cv2.resize(out, (w, h), interpolation=cv2.INTER_AREA)
+            return out.astype(np.float32) / 255.0
 
         canonical_lookup = {
             "gaussian": cls.apply_gaussian_noise,
