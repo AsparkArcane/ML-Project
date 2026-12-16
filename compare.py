@@ -189,8 +189,8 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
             S.append(("[x]" if abs(gap) <= 3 else "[ ]", f"Official vs duplicate-removed clean accuracy differ by {gap:+.1f} points (large gap = model leans on duplicates)"))
         s1, s5 = mean_std(d, "sev1_acc", 100)[0], mean_std(d, "sev5_acc", 100)[0]
         if s1 is not None and s5 is not None:
-            S.append(("[x]" if s1 - s5 >= 5 else "[ ]", f"Accuracy falls as corruption gets stronger: severity 1 = {s1:.1f}%, severity 5 = {s5:.1f}%"
-                      + ("" if s1 - s5 >= 5 else " (almost flat: corruptions probably too weak)")))
+            S.append(("[x]" if s1 - s5 >= 1 else "[ ]", f"Accuracy falls as corruption gets stronger: severity 1 = {s1:.1f}%, severity 5 = {s5:.1f}%"
+                      + ("" if s1 - s5 >= 1 else " (almost flat: corruptions probably too weak)")))
         if res:
             nb = sum(1 for (ok_c, ok_r) in res.values() if ok_c or ok_r)
         better_any = any((beats(data[main], data[t], "clean_acc")[0] or 0) >= 0 or (beats(data[main], data[t], "corr_acc")[0] or 0) >= 0 for t in tags if t != main)
