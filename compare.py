@@ -121,13 +121,17 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
         one_res = next(iter(flat)) if len(flat) == 1 else None
         res_txt = (f"{int(one_res)}x{int(one_res)} px" if isinstance(one_res, float) and not np.isnan(one_res)
                    else "MIXED/UNKNOWN resolutions (see checklist)")
+        suites = {m.get("corr_suite", "unknown") for t in tags for m in data[t]}
+        one_suite = next(iter(suites)) if len(suites) == 1 else None
+        suite_txt = {"tiny": "Tiny-ImageNet-C (published 64x64 benchmark)", "standard": "ImageNet-C severities for 224x224 (harsher at 64x64)",
+                     "legacy": "original hand-written suite"}.get(one_suite, "MIXED/UNKNOWN suites (see checklist)")
         L += ["", "Data and settings used:"]
         L.append(f"  - Train images: {int(n_tr) if n_tr else 'n/a'}  |  test images: {int(n_te) if n_te else 'n/a'}  (test split never used for training or tuning)")
         L.append(f"  - Input size: {mm.get('image_size', 'n/a')}x{mm.get('image_size', 'n/a')} px  |  "
                  f"backbone: {'ImageNet-pretrained' if mm.get('pretrained') else 'trained from scratch'}  |  "
                  f"epochs: {mm.get('epochs', 'n/a')}  |  {'full official train set, last epoch' if mm.get('full_train') else '85% of train, best-validation epoch'}")
         L.append(f"  - Images cropped to the annotated sign box; no horizontal flips; seeds per model: {len(data.get(main, []))}")
-        L.append(f"  - Corruptions: 15 standard ImageNet-C types x 5 severities, scored on {int(n_cr) if n_cr else 'n/a'} test images, "
+        L.append(f"  - Corruptions: 15 types x 5 severities, suite: {suite_txt}, scored on {int(n_cr) if n_cr else 'n/a'} test images, "
                  f"applied at {res_txt}; no test-time adaptation")
         # --- checklist ---
         C = []
@@ -148,8 +152,9 @@ def build_final_summary(results, published, main, ref, tags_by_ds):
         add(same if mm else None, "Every model trained with identical settings (size, epochs, scratch/pretrained, data)")
         img = mm.get("image_size")
         res_ok = (isinstance(one_res, float) and not np.isnan(one_res) and (img is None or int(one_res) == int(img)))
-        add(res_ok, "Every model and seed scored with the same full-strength corruptions (applied at the model input size)"
-            + ("" if res_ok else f" - found: {', '.join(f'{t}={[None if (r is None or (isinstance(r, float) and np.isnan(r))) else int(r) for r in rs]}' for t, rs in all_res.items())}; re-run evaluate.py on the old files"))
+        res_ok = res_ok and one_suite in ("tiny", "standard")
+        add(res_ok, f"Every model and seed scored with the same corruption suite ({suite_txt}) at the model input size"
+            + ("" if res_ok else f" - found: {', '.join(f'{t}={[None if (r is None or (isinstance(r, float) and np.isnan(r))) else int(r) for r in rs]}' for t, rs in all_res.items())}; suites found: {sorted(suites)}; re-run evaluate.py on the old files"))
         res = {}
         for t in tags:
             if t == main:

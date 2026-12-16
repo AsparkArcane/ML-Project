@@ -26,8 +26,10 @@ A modular, production-ready deep learning system designed for noise-resilient tr
 5. **Test-Time Adaptation (TENT)**:
    - Online entropy minimization over BatchNorm and LayerNorm parameters on corrupted test distributions without test-leakage.
 
-6. **Standard Corruption Benchmark (ImageNet-C)**:
-   - The 15 standard ImageNet-C corruptions x 5 severities via the `imagecorruptions` package (applied directly at the 64x64 model input size; at this size they are harsher than the 224x224 ImageNet-C calibration, so robustness numbers are conservative), so corruption results follow a public definition. Install with `pip install imagecorruptions "setuptools<81"`.
+6. **Corruption Benchmark (Tiny-ImageNet-C, the published 64x64 version of ImageNet-C)**:
+   - 15 corruptions x 5 severities, with the official Tiny-ImageNet-C parameters (Hendrycks & Dietterich), applied directly at the 64x64 model input size. The standard ImageNet-C severities are tuned for 224x224 images and are much harsher at 64x64, so they are not used by default. Needs `pip install imagecorruptions "setuptools<81"` (a few helper routines).
+   - Results are comparable with other work only if it uses the same corruption suite and image size; state "Tiny-ImageNet-C protocol, 64x64" in a paper. Motion blur and snow use a pure-Python motion blur instead of ImageMagick, with the same parameters.
+   - `--corruption-suite standard` gives the 224x224 ImageNet-C severities applied at the model input size; with `--image-size` other than 64 this is the default.
    - The original hand-written suite is still available with `--corruption-suite legacy`.
 
 ---
@@ -95,7 +97,7 @@ Run from the project folder. Every dataset has its own tuning, training, evaluat
 Notes:
 - First time only: `pip install imagecorruptions "setuptools<81"` (standard corruptions).
 - `--num-workers` defaults to 0 on CPU (multi-worker loading crashes on Windows).
-- Corruption benchmark cost: 15 corruptions x 5 severities (Glass Blur is slow). `--corrupt-subset N` (default 2000 test images, fixed seed, identical for every model) bounds it; `--corruption-res 64` is the default (`224` reproduces the upsample-then-downscale variant, which dilutes noise/blur/JPEG and is slow); `--noise-types "Fog" "Snow"` runs only some corruptions; `--tent` adds the optional TENT rows.
+- Corruption benchmark cost: 15 corruptions x 5 severities (Glass Blur is slow). `--corrupt-subset N` (default 2000 test images, fixed seed, identical for every model) bounds it; `--corruption-suite tiny` is the default at 64x64 (`standard` = ImageNet-C severities for 224x224; `--corruption-res 224` upsamples first, which dilutes noise/blur/JPEG and is slow); `--noise-types "Fog" "Snow"` runs only some corruptions; `--tent` adds the optional TENT rows.
 - Tuning is the slowest step. If you must cut it, cut it identically for every model (same `--epochs`, same `--seeds`).
 - Every `train.py` run prints and saves a plain-language training report (`<checkpoint>_training_report.txt`); every `evaluate.py` run saves `<csv>_report.txt`.
 - Use identical settings (epochs, image size, seeds, pretrained or not, tuning budget) for every model you compare. Pass any extra flag (for example `--pretrained` or `--image-size 48`) to every command of every model.

@@ -101,6 +101,9 @@ def training_report(
 # ---------------------------------------------------------------------------
 # Evaluation metrics / report
 # ---------------------------------------------------------------------------
+SUITE_NAMES = {"tiny": "Tiny-ImageNet-C (published 64x64 benchmark)",
+               "standard": "ImageNet-C severities for 224x224", "legacy": "original hand-written suite",
+               "unknown": "unknown (old result file)"}
 CLEAN = "Baseline (Clean)"
 CLEAN_DEDUP = "Baseline (Clean, dedup)"
 
@@ -118,6 +121,7 @@ def extract_metrics(df: pd.DataFrame) -> Dict[str, float]:
         out["n_corrupt"] = float(cs.iloc[0]) if len(cs) else float("nan")
     dd = df[df["Noise_Type"] == CLEAN_DEDUP]
     out["clean_acc_dedup"] = float(dd["Testing_Accuracy"].iloc[0]) if len(dd) else float("nan")
+    out["corr_suite"] = str(df["Corruption_Suite"].iloc[0]) if "Corruption_Suite" in df.columns else "unknown"
     out["corr_res"] = float(df["Corruption_Res"].iloc[0]) if "Corruption_Res" in df.columns else float("nan")
     if "Params_M" in df.columns and len(clean):
         out["params_m"] = float(clean["Params_M"].iloc[0])
@@ -167,7 +171,8 @@ def evaluation_report(df: pd.DataFrame, model_name: str) -> str:
         lines.append("  Sanity: accuracy " + (f"falls by {drop:.1f} points from severity 1 to 5 (as expected)." if drop >= 5 else
                      f"barely changes with severity ({drop:+.1f} points) - corruptions are probably too weak; check the corruption resolution."))
         if not math.isnan(m.get("corr_res", float("nan"))):
-            lines.append(f"  Corruptions applied at   : {int(m['corr_res'])}x{int(m['corr_res'])} px")
+            lines.append(f"  Corruption suite         : {SUITE_NAMES.get(m.get('corr_suite'), m.get('corr_suite'))}, "
+                         f"applied at {int(m['corr_res'])}x{int(m['corr_res'])} px")
         else:
             lines.append("  Corruptions applied at   : UNKNOWN (old result file, probably the diluted 224 setting - re-run evaluate.py)")
         lines.append(f"  Easiest corruption: {m['best_noise']} ({m['best_noise_acc'] * 100:.1f}%)  |  "
@@ -178,6 +183,6 @@ def evaluation_report(df: pd.DataFrame, model_name: str) -> str:
                          "TENT here is told the corruption type; treat as optimistic.")
         lines.append(f"  Speed: {m['latency_ms']:.2f} ms per image on this machine.")
     lines.append("")
-    lines.append("Corruptions are the standard ImageNet-C definitions (applied at the resolution shown above), "
-                 "so corruption numbers are comparable to other work that uses the same suite and protocol.")
+    lines.append("Corruption numbers are comparable to other work only if it uses the same suite and image size "
+                 "(Tiny-ImageNet-C at 64x64 is a published benchmark).")
     return "\n".join(lines)

@@ -61,8 +61,9 @@ def parse_args():
                         help="Max test images per dataset for the corruption benchmark (fixed seed; 0 = all)")
     parser.add_argument("--corruption-res", type=int, default=config.CORRUPTION_RES,
                         help="Resolution the standard corruptions are applied at (default = model input size, full strength; 224 = upsample-then-downscale, dilutes noise/blur/JPEG)")
-    parser.add_argument("--corruption-suite", choices=["standard", "legacy"], default="standard",
-                        help="standard = ImageNet-C via imagecorruptions; legacy = original hand-written suite")
+    parser.add_argument("--corruption-suite", choices=["tiny", "standard", "legacy"], default=None,
+                        help="tiny = Tiny-ImageNet-C, the published 64x64 version (default when --image-size is 64); "
+                             "standard = ImageNet-C for 224x224 images (default otherwise); legacy = original hand-written suite")
     parser.add_argument("--noise-types", nargs="+", default=None, help="Subset of corruption names to run (default: all 15)")
     parser.add_argument("--no-auto-batch", action="store_true", help="Disable the GPU memory probe")
     parser.add_argument("--use-early-exit", action="store_true", default=False, help=argparse.SUPPRESS)
@@ -88,7 +89,11 @@ def main():
     config.print_device_info()
     check_free_disk(args.output_csv, 0.2)
     print(f"[INFO] {resource_summary()}")
-    if args.corruption_suite == "standard":      # fail NOW with a clear message, not after hours of training
+    if args.corruption_suite is None:
+        args.corruption_suite = "tiny" if args.image_size == 64 else "standard"
+    if args.corruption_suite == "tiny" and args.image_size != 64:
+        raise SystemExit("[ERROR] --corruption-suite tiny is only defined for 64x64 inputs; use --corruption-suite standard.")
+    if args.corruption_suite in ("tiny", "standard"):      # fail NOW with a clear message, not after hours of training
         try:
             from src.corruptions import _load_imagecorruptions
             _load_imagecorruptions()
@@ -98,9 +103,15 @@ def main():
     heartbeat = HeartbeatTracker(config.HEARTBEAT_INTERVAL_SEC)
     config.IMAGE_SIZE = (args.image_size, args.image_size)
     EnvironmentalCorruptions.suite = args.corruption_suite
+    if args.corruption_res is None:
+        args.corruption_res = args.image_size
     EnvironmentalCorruptions.base_res = args.corruption_res if args.corruption_res != args.image_size else None
-    if EnvironmentalCorruptions.base_res is None:
-        print(f"[INFO] Corruptions applied at the {args.image_size}x{args.image_size} model input size (full strength).")
+    if args.corruption_suite == "tiny":
+        EnvironmentalCorruptions.base_res = None
+        print("[INFO] Corruption suite: Tiny-ImageNet-C (published 64x64 benchmark), applied at the model input size.")
+    elif EnvironmentalCorruptions.base_res is None:
+        print(f"[INFO] Corruption suite: {args.corruption_suite}, applied at the {args.image_size}x{args.image_size} model input size "
+              "(harsher than ImageNet-C at 224).")
     else:
         print(f"[WARNING] Corruptions applied at {args.corruption_res}x{args.corruption_res} then resized to "
               f"{args.image_size}x{args.image_size}: noise/blur/JPEG are diluted (~3x weaker). Use --corruption-res {args.image_size}.")
@@ -110,7 +121,7 @@ def main():
     num_workers = safe_num_workers(args.num_workers)
     set_ctsd_split_mode(args.ctsd_split)
 
-    noise_types = args.noise_types or (config.NOISE_TYPES if args.corruption_suite == "standard"
+    noise_types = args.noise_types or (config.NOISE_TYPES if args.corruption_suite in ("tiny", "standard")
                                        else ["Gaussian", "Impulse", "Shot", "Snow", "Fog", "Frost", "Motion Blur",
                                              "Zoom Blur", "Defocus Blur", "Brightness", "Contrast", "Pixelate",
                                              "Elastic Transform", "JPEG Compression"])
@@ -154,7 +165,8 @@ def main():
         return {"Dataset": dataset, "Noise_Type": noise, "Severity": sev, "Testing_Accuracy": round(acc, 4),
                 "F1_Macro": round(f1m, 4), "F1_Weighted": round(f1w, 4), "Latency_ms": round(lat, 2),
                 "Adapted_TENT": tent, "Eval_Samples": n, "Params_M": round(n_params / 1e6, 2),
-                "Model": args.model, "Corruption_Res": args.corruption_res}
+                "Model": args.model, "Corruption_Res": args.corruption_res,
+                "Corruption_Suite": args.corruption_suite}
 
     t_start = time.time()
     try:

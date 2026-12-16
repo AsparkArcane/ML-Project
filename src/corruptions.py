@@ -271,8 +271,9 @@ class EnvironmentalCorruptions:
         distorted = cv2.remap(img_np, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
         return np.clip(distorted, 0.0, 1.0).astype(np.float32)
 
-    # "standard" = ImageNet-C definitions (imagecorruptions); "legacy" = the original hand-written suite
-    suite = "standard"
+    # "tiny" = Tiny-ImageNet-C (published 64x64 version); "standard" = ImageNet-C for 224x224 (imagecorruptions);
+    # "legacy" = the original hand-written suite
+    suite = "tiny"
     base_res = None         # None = corrupt at the model input size; evaluate.py sets this from --corruption-res
 
     @classmethod
@@ -283,6 +284,19 @@ class EnvironmentalCorruptions:
         """
         if noise_type is None:
             return img_np
+
+        if cls.suite == "tiny":
+            from src import tiny_corruptions as _tiny
+            if not _tiny.has(noise_type):
+                raise ValueError(f"Unknown corruption type for the tiny suite: '{noise_type}'")
+            h, w = img_np.shape[:2]
+            u8 = np.clip(img_np * 255.0, 0, 255).astype(np.uint8)
+            if (h, w) != (_tiny.SIZE, _tiny.SIZE):
+                u8 = cv2.resize(u8, (_tiny.SIZE, _tiny.SIZE), interpolation=cv2.INTER_AREA)
+            out = _tiny.tiny_corrupt(u8, noise_type, severity)
+            if out.shape[:2] != (h, w):
+                out = cv2.resize(out, (w, h), interpolation=cv2.INTER_LINEAR)
+            return out.astype(np.float32) / 255.0
 
         if cls.suite == "standard" and str(noise_type).strip().lower() in _STD_LOOKUP:
             corrupt = _load_imagecorruptions()

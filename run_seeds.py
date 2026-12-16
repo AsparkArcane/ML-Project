@@ -29,7 +29,9 @@ def main():
     ap.add_argument("--tent", action="store_true", help="Also report TENT rows (optional; not used for fair comparison)")
     ap.add_argument("--no-full-train", action="store_true", help="Train on 85%% of train and keep the best-validation epoch (default: final runs use the full official train set, last epoch)")
     ap.add_argument("--corrupt-subset", type=int, default=2000)
-    ap.add_argument("--corruption-res", type=int, default=64)
+    ap.add_argument("--corruption-suite", choices=["tiny", "standard", "legacy"], default=None,
+                    help="default: tiny (Tiny-ImageNet-C, 64x64)")
+    ap.add_argument("--corruption-res", type=int, default=None, help="default: same as --image-size (full strength)")
     ap.add_argument("--noise-types", nargs="+", default=None)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
@@ -69,7 +71,11 @@ def main():
             tr.append("--full-train")
         subprocess.run(tr, check=True)
         ev = [sys.executable, os.path.join(here, "evaluate.py"), *common, "--output-csv", csv,
-              "--corrupt-subset", str(a.corrupt_subset), "--corruption-res", str(a.corruption_res)]
+              "--corrupt-subset", str(a.corrupt_subset)]
+        if a.corruption_suite is not None:
+            ev += ["--corruption-suite", a.corruption_suite]
+        if a.corruption_res is not None:
+            ev += ["--corruption-res", str(a.corruption_res)]
         if a.tent:
             ev.append("--tent")
         if a.noise_types:
